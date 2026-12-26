@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "package": "dev.kmokhov.irislitematicafix.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "minVersion": "0.8",
+  "client": [
+    "IrisRenderingPipelineMixin",
+    "LevelExtractorMixin",
+    "WorldRendererSchematicMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

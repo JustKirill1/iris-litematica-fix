@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "iris_litematica_fix",
+  "version": "1.1.0",
+  "name": "Iris Litematica Shader Fix",
+  "description": "Fixes Litematica schematic rendering disappearing or corrupting while an Iris shader pack is active. Not affiliated with Iris or Litematica.",
+  "authors": ["KMokhov"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["dev.kmokhov.irislitematicafix.IrisLitematicaFixClient"]
+  },
+  "mixins": ["iris_litematica_fix.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": ">=26.4 <26.5",
+    "iris": ">=1.12.3 <1.13",
+    "litematica": ">=0.30.0 <0.31"
+  }
+}
