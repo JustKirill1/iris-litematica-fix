@@ -1,7 +1,7 @@
 # Iris Litematica Shader Fix
 
 Client-side Fabric addon for Minecraft **26.4 / 26.4.1** that fixes Litematica schematic rendering
-disappearing or corrupting while an Iris shader pack is active.
+disappearing, corrupting, blurring or looking washed out while an Iris shader pack is active.
 
 Not an official Iris or Litematica project; no affiliation with their authors.
 
@@ -60,10 +60,36 @@ Fix: `mixin/WorldRendererSchematicMixin.java` returns the cached
 active (NEAREST for both min and mag; mip levels are still selected by the GPU). With shaders off,
 Litematica behaviour is unchanged.
 
+### Overbright / harsh contrast in daylight (1.2.0)
+
+With shaders on, schematic blocks look washed out in sunlight: bright colours blow out to white,
+dark colours stay dark, as if contrast were maxed; at night the same blocks look normal.
+
+- Litematica's default fake lighting (`FakeLightingProvider`, `renderFakeLightingLevel = 15`)
+  writes **block light 15 and sky light 15** into every schematic vertex (legacy smooth AO
+  hard-codes the same `15728880` / `0xF000F0`). In vanilla the lightmap samples `max(block, sky)`,
+  so `(15, 15)` is simply flat fullbright — and Litematica's own shader also samples the vanilla
+  lightmap, so it looks fine without Iris.
+- Iris shader packs do not sample the vanilla lightmap for terrain; they read the vertex light
+  coordinates (`UV2` → `gl_MultiTexCoord1` → `lmCoord`) and add block light and sky/sun light
+  separately. `(15, 15)` therefore means a full-strength torch inside every schematic block on top
+  of full sun and sky light. During the day both add up (in Complementary Reimagined the blocklight
+  curve plus tone mapping clips highlights), producing the harsh contrast; at night there is no
+  sun contribution, so it looks close to normal.
+
+Fix: `SchematicLightFix.java` caps the fake **block-light** channel at level 10/15 while an Iris
+shader pack is active and `enableSchematicFakeLighting` is on; the sky-light channel stays 15.
+`mixin/BufferBuilderSchematicMixin.java` applies it to block models (`addSchematicVertex`) and
+`mixin/FluidModelRendererSchematicMixin.java` to fluids (`vertexWithOffset`). Shader packs then get
+normal sun/sky lighting without the phantom full block light, while the capped block light keeps
+ghost blocks readable at night. With shaders off, or with fake lighting disabled (real light
+provider), vertex light coordinates are unchanged. The cap is the constant
+`MAX_FAKE_BLOCK_LIGHT` in `SchematicLightFix.java` if you want to tune it.
+
 ### What the addon does
 
 The addon does not patch Iris/Litematica jars and does not bundle their classes; it consists of
-three mixins:
+five mixins:
 
 1. `mixin/LevelExtractorMixin.java` — wraps `LevelExtractor.extract(DeltaTracker, Camera, float)`
    via MixinExtras `@WrapMethod`: saves the previous `ImmediateState.isRenderingLevel`, sets it to
@@ -75,6 +101,9 @@ three mixins:
    `LevelRenderer.render` RETURN (MaLiLib world-last, MiniHUD) use the vanilla format as intended.
 3. `mixin/WorldRendererSchematicMixin.java` — switches the schematic `Sampler0` to `NEAREST` while
    an Iris shader pack is active (see above).
+4. `mixin/BufferBuilderSchematicMixin.java` — caps the fake block-light channel of schematic block
+   vertices while an Iris shader pack is active (see above).
+5. `mixin/FluidModelRendererSchematicMixin.java` — same cap for schematic fluid vertices.
 
 Behaviour without a shader pack does not change: `MixinBufferBuilder` checks
 `Iris.isPackInUseQuick()`, so the flag has no effect with shaders off. When shaders are toggled,
@@ -103,15 +132,16 @@ Requires JDK 25 and Gradle 9.x (already available in the neighbouring project in
 ```powershell
 $env:JAVA_HOME = "C:\Users\KMokhov\Desktop\инцидент\minecraft_web_console\tools\jdk-25.0.5+8"
 & "C:\Users\KMokhov\Desktop\инцидент\minecraft_web_console\tools\gradle-9.9.4\bin\gradle.bat" build
-# Output jar: build/libs/iris_litematica_fix-1.1.0.jar
+# Output jar: build/libs/iris_litematica_fix-1.2.0.jar
 ```
 
-`iris` (`iris-fabric-1.12.5+mc26.4.1`) and `litematica` (`litematica-fabric-26.4.1-0.30.2`) are
-pulled as `compileOnly` from Modrinth Maven and are not bundled into the addon jar.
+`iris` (`iris-fabric-1.12.5+mc26.4.1`), `litematica` (`litematica-fabric-26.4.1-0.30.2`) and
+`malilib` (`malilib-fabric-0.31.1`, for Litematica config access) are pulled as `compileOnly` from
+Modrinth Maven and are not bundled into the addon jar.
 
 ### Installation
 
-Put `iris_litematica_fix-1.1.0.jar` into the client `mods/` folder next to Iris, Sodium, Litematica
+Put `iris_litematica_fix-1.2.0.jar` into the client `mods/` folder next to Iris, Sodium, Litematica
 and MaLiLib. The server does not need the addon (`environment: client` only).
 
 ### Verification
@@ -121,11 +151,15 @@ and MaLiLib. The server does not need the addon (`environment: client` only).
 - Mixin targets were checked against the release jars:
   `LevelExtractor.extract(DeltaTracker, Camera, float)V` exists in Minecraft 26.4.1;
   `ImmediateState.isRenderingLevel` and `IrisRenderingPipeline.finalizeLevelRendering()V` exist in
-  `iris-fabric-1.12.5+mc26.4.1.jar`; `public GpuSampler getGpuSampler()` exists in
-  `litematica-fabric-0.30.2.jar`.
+  `iris-fabric-1.12.5+mc26.4.1.jar`; `public GpuSampler getGpuSampler()`,
+  `addSchematicVertex(float, float, float, int, float, float, int, int, float, float, float)V` and
+  `vertexWithOffset(BufferBuilderSchematic, float, float, float, int, float, float, int)V` exist
+  in `litematica-fabric-0.30.2.jar`; `Configs.Visuals.ENABLE_SCHEMATIC_FAKE_LIGHTING` exists in
+  Litematica and `getBooleanValue()` in `malilib-fabric-0.31.1.jar`.
 - **The addon has not been run in-game with a shader pack** (no GPU client in this environment):
   before using, check in-game with a Litematica schematic and shaders enabled that ghost blocks are
-  visible, textures are crisp (not blurry), there are no artifacts and shader toggling off/on works.
+  visible, textures are crisp (not blurry), colours look normal in daylight without blown-out
+  contrast, there are no artifacts and shader toggling off/on works.
 
 ### Limitations / future
 
@@ -186,9 +220,36 @@ Litematica 0.30.2 строит меши схем **раньше** — внутр
 min, и для mag; мип-уровни по-прежнему выбираются GPU). С выключенными шейдерами поведение
 Litematica не меняется.
 
+### Пересвет и жёсткий контраст при дневном свете (1.2.0)
+
+При включённых шейдерах блоки схемы на солнце выглядят пересвеченными: светлые цвета уходят в
+белый, тёмные остаются тёмными — как будто контраст выкручен на максимум; ночью те же блоки
+выглядят нормально.
+
+- Стандартное «фейковое освещение» Litematica (`FakeLightingProvider`, `renderFakeLightingLevel = 15`)
+  пишет в каждую вершину схемы **block light 15 и sky light 15** (legacy smooth AO вообще
+  хардкодит `15728880` / `0xF000F0`). В ванилле lightmap берёт `max(block, sky)`, поэтому `(15, 15)`
+  — это просто ровный fullbright; собственный шейдер Litematica тоже сэмплирует ванильный lightmap,
+  так что без Iris всё выглядит нормально.
+- Шейдерпаки Iris не сэмплируют ванильный lightmap для террейна: они читают координаты света
+  вершины (`UV2` → `gl_MultiTexCoord1` → `lmCoord`) и складывают block light и sky/sun light
+  отдельно. `(15, 15)` означает полный факел внутри каждого блока схемы **плюс** полный солнечный
+  и небесный свет. Днём они складываются (в Complementary Reimagined кривая blocklight плюс
+  tone mapping пережигают светлые текстуры) — отсюда жёсткий контраст; ночью солнечной
+  составляющей нет, поэтому выглядит почти как обычно.
+
+Фикс: `SchematicLightFix.java` при активном шейдерпаке и включённом `enableSchematicFakeLighting`
+ограничивает **block-light** канал фейкового света уровнем 10/15; sky-light канал остаётся 15.
+`mixin/BufferBuilderSchematicMixin.java` применяет это к блокам (`addSchematicVertex`),
+`mixin/FluidModelRendererSchematicMixin.java` — к жидкостям (`vertexWithOffset`). Шейдерпак
+получает обычный солнечный/небесный свет без фантомного полного blocklight, а ограниченный
+blocklight оставляет схемы видимыми ночью. При выключенных шейдерах или выключенном фейковом
+освещении (реальный провайдер света) координаты света не меняются. Порог — константа
+`MAX_FAKE_BLOCK_LIGHT` в `SchematicLightFix.java`, если захочется подстроить.
+
 ### Что делает аддон
 
-Аддон не патчит jar Iris/Litematica и не бандлит чужие классы; это три миксина:
+Аддон не патчит jar Iris/Litematica и не бандлит чужие классы; это пять миксинов:
 
 1. `mixin/LevelExtractorMixin.java` — оборачивает `LevelExtractor.extract(DeltaTracker, Camera, float)`
    через MixinExtras `@WrapMethod`: сохраняет прежнее значение `ImmediateState.isRenderingLevel`,
@@ -200,6 +261,9 @@ Litematica не меняется.
    RETURN (MaLiLib world-last, MiniHUD), работали в ванильном формате, как и задумано.
 3. `mixin/WorldRendererSchematicMixin.java` — подменяет сэмплер `Sampler0` схемы на `NEAREST`,
    пока активен шейдерпак Iris (см. раздел выше).
+4. `mixin/BufferBuilderSchematicMixin.java` — ограничивает block-light канал фейкового света у
+   вершин блоков схемы, пока активен шейдерпак Iris (см. раздел выше).
+5. `mixin/FluidModelRendererSchematicMixin.java` — то же ограничение для вершин жидкостей схемы.
 
 Поведение без шейдерпака не меняется: `MixinBufferBuilder` проверяет `Iris.isPackInUseQuick()`,
 поэтому при выключенных шейдерах флаг ни на что не влияет. При переключении шейдеров Iris сам
@@ -229,15 +293,16 @@ Litematica не меняется.
 ```powershell
 $env:JAVA_HOME = "C:\Users\KMokhov\Desktop\инцидент\minecraft_web_console\tools\jdk-25.0.5+8"
 & "C:\Users\KMokhov\Desktop\инцидент\minecraft_web_console\tools\gradle-9.9.4\bin\gradle.bat" build
-# Готовый jar: build/libs/iris_litematica_fix-1.1.0.jar
+# Готовый jar: build/libs/iris_litematica_fix-1.2.0.jar
 ```
 
-`iris` (`iris-fabric-1.12.5+mc26.4.1`) и `litematica` (`litematica-fabric-26.4.1-0.30.2`)
-подтягиваются только как `compileOnly` с Modrinth Maven, в jar аддона не попадают.
+`iris` (`iris-fabric-1.12.5+mc26.4.1`), `litematica` (`litematica-fabric-26.4.1-0.30.2`) и
+`malilib` (`malilib-fabric-0.31.1`, для доступа к конфигу Litematica) подтягиваются только как
+`compileOnly` с Modrinth Maven, в jar аддона не попадают.
 
 ### Установка
 
-Положить `iris_litematica_fix-1.1.0.jar` в клиентскую папку `mods/` рядом с Iris, Sodium,
+Положить `iris_litematica_fix-1.2.0.jar` в клиентскую папку `mods/` рядом с Iris, Sodium,
 Litematica и MaLiLib. Серверу аддон не нужен (только `environment: client`).
 
 ### Проверка
@@ -247,11 +312,15 @@ Litematica и MaLiLib. Серверу аддон не нужен (только `
 - Цели миксинов проверены по байткоду релизных jar:
   `LevelExtractor.extract(DeltaTracker, Camera, float)V` есть в Minecraft 26.4.1;
   `ImmediateState.isRenderingLevel` и `IrisRenderingPipeline.finalizeLevelRendering()V` есть в
-  `iris-fabric-1.12.5+mc26.4.1.jar`; `public GpuSampler getGpuSampler()` есть в
-  `litematica-fabric-0.30.2.jar`.
+  `iris-fabric-1.12.5+mc26.4.1.jar`; `public GpuSampler getGpuSampler()`,
+  `addSchematicVertex(float, float, float, int, float, float, int, int, float, float, float)V` и
+  `vertexWithOffset(BufferBuilderSchematic, float, float, float, int, float, float, int)V` есть в
+  `litematica-fabric-0.30.2.jar`; `Configs.Visuals.ENABLE_SCHEMATIC_FAKE_LIGHTING` есть в
+  Litematica, `getBooleanValue()` — в `malilib-fabric-0.31.1.jar`.
 - **В игре с шейдерпаком аддон не запускался** (в этом окружении нет клиента с GPU): перед
   использованием проверьте на клиенте со схемой Litematica и включёнными шейдерами, что призрачные
-  блоки видны, текстуры чёткие (не размытые), артефактов нет, переключение шейдеров выкл/вкл работает.
+  блоки видны, текстуры чёткие (не размытые), цвета днём выглядят нормально без пересвеченного
+  контраста, артефактов нет, переключение шейдеров выкл/вкл работает.
 
 ### Ограничение/будущее
 

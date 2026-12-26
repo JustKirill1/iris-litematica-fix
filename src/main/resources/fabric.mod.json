@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "iris_litematica_fix",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "name": "Iris Litematica Shader Fix",
-  "description": "Fixes Litematica schematic rendering disappearing or corrupting while an Iris shader pack is active. Not affiliated with Iris or Litematica.",
+  "description": "Fixes Litematica schematic rendering disappearing, corrupting, blurring or looking washed out while an Iris shader pack is active. Not affiliated with Iris or Litematica.",
   "authors": ["KMokhov"],
   "license": "MIT",
   "environment": "client",

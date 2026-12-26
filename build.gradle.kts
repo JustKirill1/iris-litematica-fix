@@ -2,7 +2,7 @@ plugins {
     id("net.fabricmc.fabric-loom") version "1.20.2"
 }
 
-version = "1.1.0"
+version = "1.2.0"
 group = "dev.kmokhov"
 
 repositories {
@@ -18,9 +18,11 @@ dependencies {
     implementation("net.fabricmc:fabric-loader:0.20.1")
 
     // Compile-time only: mods this addon patches. Not bundled into the jar.
-    // nBF8yX1c = iris-fabric-1.12.5+mc26.4.1, DjCTpnTQ = litematica-fabric-26.4.1-0.30.2 on Modrinth.
+    // nBF8yX1c = iris-fabric-1.12.5+mc26.4.1, DjCTpnTQ = litematica-fabric-26.4.1-0.30.2,
+    // yh6oUbFh = malilib-fabric-0.31.1 on Modrinth.
     compileOnly("maven.modrinth:iris:nBF8yX1c")
     compileOnly("maven.modrinth:litematica:DjCTpnTQ")
+    compileOnly("maven.modrinth:malilib:yh6oUbFh")
 }
 
 java {
